@@ -9,6 +9,8 @@ import json
 import uuid
 import sqlite3
 import threading
+import time
+import re
 import httpx
 from pathlib import Path
 from datetime import datetime
@@ -99,6 +101,63 @@ def build_system_prompt() -> str:
         lines = "\n".join(f"- {k}：{v}" for k, v in mems.items())
         prompt += f"\n\n【已知信息（历史对话积累，可直接使用）】\n{lines}"
     return prompt
+
+
+_last_mem_manage = 0.0
+
+def mem_auto_manage():
+    """Auto-compact memories in background: merge duplicates, compress long entries, drop stale ones."""
+    global _last_mem_manage
+    now = time.time()
+    if now - _last_mem_manage < 600:   # debounce: at most once per 10 min
+        return
+    _last_mem_manage = now
+
+    mems = mem_get_all()
+    if len(mems) < 5:
+        return
+
+    mem_text = "\n".join(f"- {k}: {v}" for k, v in mems.items())
+    prompt = f"""The following are persistent memory entries stored by an IoT operations assistant:
+
+{mem_text}
+
+Analyze these entries and return a JSON list of operations (only entries that need changing):
+{{"ops": [
+  {{"op": "delete", "key": "key_to_delete"}},
+  {{"op": "upsert", "key": "new_key", "value": "merged or compressed content"}}
+]}}
+
+Rules:
+1. Merge highly duplicate entries (e.g. multiple records for the same device or org)
+2. Compress any value longer than 100 characters into a concise summary
+3. Delete clearly temporary records (containing phrases like "investigating", "pending", "TBD")
+4. Leave uncertain entries unchanged
+
+Return {{"ops": []}} if no changes are needed.
+Return JSON only, no other text."""
+
+    try:
+        resp = client.chat.completions.create(
+            model=LLM_MODEL,
+            messages=[{"role": "user", "content": prompt}],
+            max_tokens=1024,
+        )
+        raw = resp.choices[0].message.content or ""
+        m = re.search(r'\{.*\}', raw, re.DOTALL)
+        if not m:
+            return
+        result = json.loads(m.group())
+        ops = result.get("ops", [])
+        for op in ops:
+            if op.get("op") == "delete" and op.get("key"):
+                mem_delete(op["key"])
+            elif op.get("op") == "upsert" and op.get("key") and op.get("value"):
+                mem_upsert(op["key"], op["value"])
+        if ops:
+            print(f"[memory-gc] applied {len(ops)} ops")
+    except Exception as e:
+        print(f"[memory-gc] failed: {e}")
 
 # ── DB helpers ────────────────────────────────────────────────
 def db_get(conv_id: str):
@@ -286,10 +345,11 @@ def _demo_api(tool_name: str, tool_input: dict):
     return {"error": f"unknown tool in demo mode: {tool_name}"}
 
 # ── Real device API ───────────────────────────────────────────
-def _real_api(tool_name: str, tool_input: dict):
+def _real_api(tool_name: str, tool_input: dict, _retry: bool = False):
     """
     Calls your real IoT platform API.
     Adapt the endpoint paths below to match your platform.
+    Auto-retries once on timeout or 5xx errors.
     """
     try:
         with httpx.Client(base_url=DEVICE_API_BASE, headers=DEVICE_API_HEADERS, timeout=15) as http:
@@ -318,8 +378,30 @@ def _real_api(tool_name: str, tool_input: dict):
                 return get(f"/report_data/{did}/")
 
             return {"error": f"unknown tool: {tool_name}"}
+
+    except httpx.TimeoutException:
+        if not _retry:
+            time.sleep(1)
+            result = _real_api(tool_name, tool_input, _retry=True)
+            result["retried"] = True
+            return result
+        return {"error": "API timeout, retry failed", "error_type": "timeout", "retried": True}
+
+    except httpx.HTTPStatusError as e:
+        code = e.response.status_code
+        if code >= 500 and not _retry:
+            time.sleep(1)
+            result = _real_api(tool_name, tool_input, _retry=True)
+            result["retried"] = True
+            return result
+        return {
+            "error": str(e),
+            "error_type": "server_error" if code >= 500 else "auth_error",
+            "retried": _retry,
+        }
+
     except Exception as e:
-        return {"error": str(e)}
+        return {"error": str(e), "error_type": "unknown"}
 
 # ── Unified tool dispatcher ───────────────────────────────────
 def call_api(tool_name: str, tool_input: dict):
@@ -379,6 +461,7 @@ def run_agent_sync(question: str, author: str = "系统巡检"):
         else:
             current_turn["answer"] = content
             messages.append({"role": "assistant", "content": content})
+            threading.Thread(target=mem_auto_manage, daemon=True).start()
             return messages, current_turn
 
 # ── Daily report ──────────────────────────────────────────────
@@ -539,6 +622,14 @@ def conv_chat(conv_id: str, req: ConvChatRequest):
                         "role": "tool", "tool_call_id": tc["id"],
                         "content": json.dumps(result, ensure_ascii=False, default=str)
                     })
+                    yield "data: {}\n\n".format(
+                        json.dumps({
+                            "type": "tool_result",
+                            "name": tc["name"],
+                            "ok": "error" not in result,
+                            "retried": result.get("retried", False),
+                        }, ensure_ascii=False)
+                    )
             else:
                 current_turn["answer"] = content
                 turns.append(current_turn)
@@ -546,6 +637,7 @@ def conv_chat(conv_id: str, req: ConvChatRequest):
                 yield "data: {}\n\n".format(
                     json.dumps({"type": "done", "turn": current_turn}, ensure_ascii=False, default=str)
                 )
+                threading.Thread(target=mem_auto_manage, daemon=True).start()
                 break
 
     return StreamingResponse(generate(), media_type="text/event-stream",
