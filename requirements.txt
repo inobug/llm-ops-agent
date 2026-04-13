@@ -1,0 +1,7 @@
+openai>=1.30.0
+httpx>=0.27.0
+fastapi>=0.111.0
+uvicorn>=0.30.0
+python-dotenv>=1.0.0
+apscheduler>=3.10.0
+langfuse>=2.0.0

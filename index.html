@@ -1,0 +1,642 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>运营助手</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+  <style>
+    .prose p{margin:.2rem 0}.prose ul{margin:.2rem 0;padding-left:1.2rem}
+    .prose table{font-size:.8rem;border-collapse:collapse}
+    .prose th,.prose td{border:1px solid #e5e7eb;padding:.25rem .5rem}
+    .prose th{background:#f9fafb}
+    .prose code{background:#f3f4f6;padding:.1rem .3rem;border-radius:3px;font-size:.8em}
+    .prose pre{background:#1f2937;color:#f9fafb;padding:.75rem;border-radius:8px;overflow-x:auto}
+    .prose pre code{background:none;padding:0}
+    #sidebar{transition:transform .2s ease}
+  </style>
+</head>
+<body class="bg-gray-50 h-screen flex overflow-hidden">
+
+<!-- 姓名弹窗 -->
+<div id="nameModal" class="hidden fixed inset-0 bg-black/40 z-50 flex items-center justify-center">
+  <div class="bg-white rounded-2xl shadow-xl p-8 w-80 space-y-4">
+    <h2 class="text-lg font-semibold text-gray-800">你叫什么名字？</h2>
+    <input id="nameInput" class="w-full border rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-300"
+      placeholder="输入你的名字" maxlength="20"
+      onkeydown="if(event.key==='Enter') saveName()">
+    <button onclick="saveName()"
+      class="w-full bg-indigo-600 text-white rounded-xl py-2.5 text-sm font-medium hover:bg-indigo-700">
+      确定
+    </button>
+  </div>
+</div>
+
+<!-- 移动端遮罩 -->
+<div id="overlay" class="hidden fixed inset-0 bg-black/20 z-20 sm:hidden" onclick="closeSidebar()"></div>
+
+<!-- 侧边栏 -->
+<div id="sidebar" class="fixed sm:relative z-30 sm:z-auto w-64 h-full bg-white border-r flex flex-col shrink-0 -translate-x-full sm:translate-x-0 transition-transform">
+  <div class="p-3 border-b shrink-0">
+    <div class="flex items-center gap-2 mb-3 px-1">
+      <div class="w-7 h-7 rounded-lg bg-indigo-600 flex items-center justify-center text-white font-bold text-xs select-none">助</div>
+      <span class="font-semibold text-gray-800 text-sm">IoT 运营助手</span>
+    </div>
+    <button onclick="newChat()"
+      class="w-full flex items-center gap-2 justify-center bg-indigo-50 text-indigo-700 rounded-xl py-2 text-sm font-medium hover:bg-indigo-100 transition-colors border border-indigo-100">
+      <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/>
+      </svg>
+      新对话
+    </button>
+  </div>
+
+  <div id="convList" class="flex-1 overflow-y-auto py-2 px-2 space-y-0.5"></div>
+
+  <!-- 底部：记忆 + 日报 -->
+  <div class="border-t shrink-0">
+    <!-- 记忆折叠面板 -->
+    <div class="px-3 pt-2.5">
+      <button onclick="toggleMemories()" class="w-full flex items-center justify-between text-xs text-gray-500 hover:text-indigo-600 px-1 py-1 rounded transition-colors">
+        <span class="flex items-center gap-1.5">
+          <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+              d="M9.663 17h4.673M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 117.072 0l-.548.547A3.374 3.374 0 0014 18.469V19a2 2 0 11-4 0v-.531c0-.895-.356-1.754-.988-2.386l-.548-.547z"/>
+          </svg>
+          已知记忆
+        </span>
+        <span id="memCount" class="bg-indigo-100 text-indigo-600 rounded-full px-1.5 text-xs font-medium"></span>
+      </button>
+      <div id="memList" class="hidden mt-1 mb-2 space-y-1 max-h-40 overflow-y-auto"></div>
+    </div>
+    <!-- 日报按钮 -->
+    <div class="px-3 pb-3">
+      <button onclick="triggerReport()"
+        class="w-full flex items-center gap-2 text-xs text-gray-500 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg px-3 py-2 transition-colors">
+        <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+            d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414A1 1 0 0120 9.414V19a2 2 0 01-2 2z"/>
+        </svg>
+        <span id="reportBtnText">生成今日巡检报告</span>
+      </button>
+    </div>
+  </div>
+</div>
+
+<!-- 主内容区 -->
+<div class="flex-1 flex flex-col overflow-hidden min-w-0">
+  <header class="bg-white border-b px-4 py-3 flex items-center gap-2 shrink-0">
+    <button onclick="toggleSidebar()" class="sm:hidden text-gray-500 hover:text-gray-700 p-1 -ml-1">
+      <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"/>
+      </svg>
+    </button>
+    <div id="convTitle" class="text-sm font-medium text-gray-700 truncate flex-1 hidden sm:block"></div>
+    <div class="ml-auto flex items-center gap-2">
+      <button onclick="shareConv()" title="复制邀请链接"
+        class="flex items-center gap-1.5 text-xs text-gray-500 border rounded-lg px-3 py-1.5 hover:bg-gray-50 transition-colors">
+        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+            d="M8.684 13.342C8.886 12.938 9 12.482 9 12c0-.482-.114-.938-.316-1.342m0 2.684a3 3 0 110-2.684m0 2.684l6.632 3.316m-6.632-6l6.632-3.316m0 0a3 3 0 105.367-2.684 3 3 0 00-5.367 2.684zm0 9.316a3 3 0 105.368 2.684 3 3 0 00-5.368-2.684z"/>
+        </svg>
+        邀请
+      </button>
+      <div id="myName" class="text-xs text-gray-500 bg-gray-100 rounded-lg px-3 py-1.5 cursor-pointer hover:bg-gray-200" onclick="changeName()"></div>
+    </div>
+  </header>
+
+  <div id="messages" class="flex-1 overflow-y-auto px-4 py-5 space-y-4">
+    <div class="text-center text-xs text-gray-400 py-2" id="convMeta"></div>
+  </div>
+
+  <div class="bg-white border-t px-4 py-3 shrink-0">
+    <div class="flex gap-2 max-w-3xl mx-auto">
+      <input id="input"
+        class="flex-1 border border-gray-200 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:border-indigo-400 focus:ring-1 focus:ring-indigo-200 transition-colors"
+        placeholder="输入问题，Enter 发送…"
+        onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();send()}">
+      <button id="btn" onclick="send()"
+        class="bg-indigo-600 text-white px-5 py-2.5 rounded-xl text-sm font-medium hover:bg-indigo-700 transition-colors shrink-0">
+        发送
+      </button>
+    </div>
+  </div>
+</div>
+
+<script>
+marked.use({ breaks: true });
+
+// ── 状态 ──────────────────────────────────────────────────────
+let convId    = null;
+let myName    = localStorage.getItem('ops_name') || '';
+let turnCount = 0;
+let polling   = null;
+let abortCtrl = null;   // 当前流式请求的 AbortController
+
+const msgsEl  = document.getElementById('messages');
+const inputEl = document.getElementById('input');
+const btnEl   = document.getElementById('btn');
+
+// ── 快捷问题 ──────────────────────────────────────────────────
+const QUICK_QUESTIONS = [
+  '现在有多少设备在线？',
+  '有哪些设备长期离线？',
+  '查一下最新睡眠报告',
+  '深圳医院的设备情况',
+];
+
+function showQuickQuestions() {
+  if (turnCount > 0) return;
+  const wrap = document.createElement('div');
+  wrap.id = 'quickQ';
+  wrap.className = 'mt-8 px-2';
+  wrap.innerHTML = '<p class="text-xs text-gray-400 text-center mb-3">常用问题</p>';
+  const grid = document.createElement('div');
+  grid.className = 'grid grid-cols-2 gap-2';
+  for (const q of QUICK_QUESTIONS) {
+    const btn = document.createElement('button');
+    btn.className = 'text-sm text-left text-gray-600 border border-gray-200 rounded-xl px-3 py-2.5 hover:bg-indigo-50 hover:border-indigo-200 hover:text-indigo-700 transition-colors leading-snug';
+    btn.textContent = q;
+    btn.onclick = () => {
+      document.getElementById('quickQ')?.remove();
+      inputEl.value = q;
+      send();
+    };
+    grid.appendChild(btn);
+  }
+  wrap.appendChild(grid);
+  msgsEl.appendChild(wrap);
+}
+
+// ── 初始化 ────────────────────────────────────────────────────
+async function init() {
+  const urlToken = new URLSearchParams(location.search).get('token');
+  if (urlToken && !myName) {
+    try {
+      const r = await fetch(`/api/me?token=${encodeURIComponent(urlToken)}`);
+      if (r.ok) { const {name} = await r.json(); myName = name; localStorage.setItem('ops_name', myName); }
+    } catch {}
+  }
+
+  const m = location.pathname.match(/^\/chat\/([a-f0-9]+)$/);
+  if (!m) {
+    await ensureName();
+    const resp = await fetch('/api/conversations', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({created_by: myName})
+    });
+    const {id} = await resp.json();
+    history.replaceState(null, '', `/chat/${id}`);
+    convId = id;
+    renderMeta(`由 ${myName} 创建`);
+  } else {
+    convId = m[1];
+    await ensureName();
+    const resp = await fetch(`/api/conversations/${convId}`);
+    if (!resp.ok) { msgsEl.innerHTML = '<p class="text-center text-red-400 text-sm mt-8">对话不存在</p>'; return; }
+    const conv = await resp.json();
+    renderMeta(`由 ${conv.created_by} 创建`);
+    setConvTitle(conv.title);
+    for (const turn of conv.turns) appendTurn(turn);
+    turnCount = conv.turns.length;
+    scrollBottom();
+  }
+
+  document.getElementById('myName').textContent = myName;
+  showQuickQuestions();
+  await loadConvList();
+  await loadMemories();
+  startPolling();
+  inputEl.focus();
+}
+
+// ── 对话列表 ──────────────────────────────────────────────────
+async function loadConvList() {
+  try {
+    const resp = await fetch('/api/conversations');
+    if (!resp.ok) return;
+    renderConvList(await resp.json());
+  } catch {}
+}
+
+function renderConvList(convs) {
+  const el = document.getElementById('convList');
+  el.innerHTML = '';
+  if (!convs.length) {
+    el.innerHTML = '<p class="text-xs text-gray-400 text-center py-6">暂无历史对话</p>';
+    return;
+  }
+  for (const conv of convs) {
+    const isActive = conv.id === convId;
+    const isReport = conv.created_by === '系统巡检';
+    const item = document.createElement('div');
+    item.className = `group relative w-full text-left px-3 py-2.5 rounded-xl text-sm transition-colors flex items-center ${isActive ? 'bg-indigo-50 text-indigo-700' : 'text-gray-700 hover:bg-gray-100'}`;
+    item.innerHTML = `
+      <div class="flex-1 min-w-0 cursor-pointer" onclick="navigateToConv('${escHtml(conv.id)}')">
+        <div class="font-medium truncate flex items-center gap-1">
+          ${isReport ? '<span class="text-xs">📊</span>' : ''}
+          ${escHtml(conv.title || '新对话')}
+        </div>
+        <div class="text-xs mt-0.5 ${isActive ? 'text-indigo-400' : 'text-gray-400'}">${formatTime(conv.updated_at)}</div>
+      </div>
+      <button onclick="deleteConv('${escHtml(conv.id)}', event)"
+        class="shrink-0 ml-1 p-1 rounded opacity-0 group-hover:opacity-100 transition-opacity text-gray-400 hover:text-red-500 hover:bg-red-50"
+        title="删除">
+        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
+        </svg>
+      </button>`;
+    el.appendChild(item);
+  }
+}
+
+function formatTime(isoStr) {
+  if (!isoStr) return '';
+  const d = new Date(isoStr);
+  const now = new Date();
+  if (d.toDateString() === now.toDateString())
+    return d.toLocaleTimeString('zh-CN', {hour: '2-digit', minute: '2-digit'});
+  return `${d.getMonth() + 1}月${d.getDate()}日`;
+}
+
+function navigateToConv(id) {
+  if (id === convId) { closeSidebar(); return; }
+  location.href = `/chat/${id}`;
+}
+
+async function deleteConv(id, e) {
+  e.stopPropagation();
+  if (!confirm('删除这条对话？')) return;
+  await fetch(`/api/conversations/${id}`, {method: 'DELETE'});
+  if (id === convId) {
+    location.href = '/';
+  } else {
+    await loadConvList();
+  }
+}
+
+function setConvTitle(title) {
+  document.getElementById('convTitle').textContent = title || '';
+}
+
+// ── 新对话 ────────────────────────────────────────────────────
+async function newChat() {
+  await ensureName();
+  const resp = await fetch('/api/conversations', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({created_by: myName})
+  });
+  const {id} = await resp.json();
+  location.href = `/chat/${id}`;
+}
+
+// ── 记忆面板 ──────────────────────────────────────────────────
+let memoriesOpen = false;
+
+async function loadMemories() {
+  try {
+    const resp = await fetch('/api/memories');
+    if (!resp.ok) return;
+    const mems = await resp.json();
+    renderMemories(mems);
+  } catch {}
+}
+
+function renderMemories(mems) {
+  const listEl  = document.getElementById('memList');
+  const countEl = document.getElementById('memCount');
+  countEl.textContent = mems.length ? String(mems.length) : '';
+  listEl.innerHTML = '';
+  if (!mems.length) {
+    listEl.innerHTML = '<p class="text-xs text-gray-400 px-1 pb-1">暂无记忆</p>';
+    return;
+  }
+  for (const m of mems) {
+    const item = document.createElement('div');
+    item.className = 'group flex items-start gap-1 bg-gray-50 rounded-lg px-2 py-1.5 text-xs';
+    item.innerHTML = `
+      <div class="flex-1 min-w-0">
+        <div class="font-medium text-gray-600 truncate">${escHtml(m.key)}</div>
+        <div class="text-gray-400 leading-snug mt-0.5 line-clamp-2">${escHtml(m.value)}</div>
+      </div>
+      <button onclick="deleteMemory('${escHtml(m.key).replace(/'/g,"\\'")}', this)"
+        class="shrink-0 opacity-0 group-hover:opacity-100 p-0.5 text-gray-400 hover:text-red-500 transition-opacity">
+        <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
+        </svg>
+      </button>`;
+    listEl.appendChild(item);
+  }
+}
+
+function toggleMemories() {
+  memoriesOpen = !memoriesOpen;
+  const el = document.getElementById('memList');
+  if (memoriesOpen) {
+    el.classList.remove('hidden');
+    loadMemories();
+  } else {
+    el.classList.add('hidden');
+  }
+}
+
+async function deleteMemory(key, btn) {
+  btn.disabled = true;
+  await fetch(`/api/memories/${encodeURIComponent(key)}`, {method: 'DELETE'});
+  await loadMemories();
+}
+
+// ── 日报触发 ──────────────────────────────────────────────────
+async function triggerReport() {
+  const el = document.getElementById('reportBtnText');
+  el.textContent = '生成中…';
+  try {
+    await fetch('/api/report/trigger', {method: 'POST'});
+    el.textContent = '已提交，稍后刷新';
+    setTimeout(async () => {
+      el.textContent = '生成今日巡检报告';
+      await loadConvList();
+    }, 8000);
+  } catch {
+    el.textContent = '生成今日巡检报告';
+  }
+}
+
+// ── 侧边栏（移动端）──────────────────────────────────────────
+function toggleSidebar() {
+  const s = document.getElementById('sidebar');
+  const o = document.getElementById('overlay');
+  if (s.classList.contains('-translate-x-full')) {
+    s.classList.remove('-translate-x-full'); o.classList.remove('hidden');
+  } else {
+    s.classList.add('-translate-x-full'); o.classList.add('hidden');
+  }
+}
+function closeSidebar() {
+  document.getElementById('sidebar').classList.add('-translate-x-full');
+  document.getElementById('overlay').classList.add('hidden');
+}
+
+// ── 名字处理 ──────────────────────────────────────────────────
+function ensureName() {
+  if (myName) return Promise.resolve();
+  return new Promise(resolve => {
+    document.getElementById('nameModal').classList.remove('hidden');
+    document.getElementById('nameInput').focus();
+    window._nameResolve = resolve;
+  });
+}
+function saveName() {
+  const val = document.getElementById('nameInput').value.trim();
+  if (!val) return;
+  myName = val;
+  localStorage.setItem('ops_name', myName);
+  document.getElementById('nameModal').classList.add('hidden');
+  document.getElementById('myName').textContent = myName;
+  if (window._nameResolve) { window._nameResolve(); window._nameResolve = null; }
+}
+function changeName() {
+  document.getElementById('nameInput').value = myName;
+  document.getElementById('nameModal').classList.remove('hidden');
+  document.getElementById('nameInput').focus();
+  window._nameResolve = () => {};
+}
+
+// ── 渲染 ──────────────────────────────────────────────────────
+function renderMeta(text) { document.getElementById('convMeta').textContent = text; }
+function scrollBottom() { msgsEl.scrollTop = msgsEl.scrollHeight; }
+function escHtml(s) {
+  return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+}
+
+function appendTurn(turn) {
+  const userDiv = document.createElement('div');
+  userDiv.className = 'flex justify-end items-start gap-2';
+  userDiv.innerHTML = `
+    <div class="text-right">
+      <div class="text-xs text-gray-400 mb-1 mr-1">${escHtml(turn.author)}</div>
+      <div class="bg-indigo-600 text-white rounded-2xl rounded-tr-sm px-4 py-2.5 text-sm max-w-xl leading-relaxed inline-block text-left">
+        ${escHtml(turn.question)}
+      </div>
+    </div>`;
+  msgsEl.appendChild(userDiv);
+
+  const agentDiv = document.createElement('div');
+  agentDiv.className = 'flex gap-2.5 items-start';
+  agentDiv.innerHTML = `
+    <div class="w-7 h-7 rounded-full bg-indigo-600 flex items-center justify-center text-white text-xs shrink-0 mt-0.5 select-none">助</div>
+    <div class="flex-1 max-w-2xl space-y-1.5">
+      <div class="chips space-y-1"></div>
+      <div class="bg-white rounded-2xl rounded-tl-sm px-4 py-2.5 text-sm text-gray-700 shadow-sm leading-relaxed prose prose-sm max-w-none answer"></div>
+    </div>`;
+  msgsEl.appendChild(agentDiv);
+
+  const chipsEl  = agentDiv.querySelector('.chips');
+  const answerEl = agentDiv.querySelector('.answer');
+  if (turn.thinking && turn.thinking.trim()) {
+    const t = document.createElement('div');
+    t.className = 'text-xs text-gray-400 bg-gray-50 border border-gray-100 rounded-lg px-3 py-1.5 italic leading-relaxed';
+    t.textContent = turn.thinking.trim();
+    chipsEl.appendChild(t);
+  }
+  for (const tc of (turn.tool_calls || [])) {
+    const c = document.createElement('div');
+    c.className = 'text-xs text-gray-400 bg-gray-50 border border-gray-100 rounded-lg px-3 py-1.5 font-mono truncate';
+    c.textContent = `→ ${tc.name}(${JSON.stringify(tc.args)})`;
+    chipsEl.appendChild(c);
+  }
+  answerEl.innerHTML = marked.parse(turn.answer || '');
+}
+
+function createStreamBubble() {
+  const agentDiv = document.createElement('div');
+  agentDiv.className = 'flex gap-2.5 items-start';
+  agentDiv.innerHTML = `
+    <div class="w-7 h-7 rounded-full bg-indigo-600 flex items-center justify-center text-white text-xs shrink-0 mt-0.5 select-none">助</div>
+    <div class="flex-1 max-w-2xl space-y-1.5">
+      <div class="chips space-y-1"></div>
+      <div class="bubble bg-white rounded-2xl rounded-tl-sm px-4 py-2.5 text-sm text-gray-700 shadow-sm leading-relaxed min-h-[2.5rem]">
+        <span class="text-gray-400 animate-pulse">思考中…</span>
+      </div>
+    </div>`;
+  msgsEl.appendChild(agentDiv);
+  scrollBottom();
+
+  const chipsEl  = agentDiv.querySelector('.chips');
+  const bubbleEl = agentDiv.querySelector('.bubble');
+  let streamText = '';
+  let hasContent = false;
+
+  return {
+    addChip(text, isTool) {
+      const c = document.createElement('div');
+      c.className = isTool
+        ? 'text-xs text-gray-400 bg-gray-50 border border-gray-100 rounded-lg px-3 py-1.5 font-mono truncate'
+        : 'text-xs text-gray-400 bg-gray-50 border border-gray-100 rounded-lg px-3 py-1.5 italic leading-relaxed';
+      c.textContent = text;
+      chipsEl.appendChild(c);
+      scrollBottom();
+    },
+    appendText(chunk) {
+      if (!hasContent) { bubbleEl.textContent = ''; hasContent = true; }
+      streamText += chunk;
+      bubbleEl.textContent = streamText;
+      scrollBottom();
+    },
+    freezeThinking() {
+      if (streamText.trim()) {
+        this.addChip(streamText.trim(), false);
+        streamText = '';
+        bubbleEl.textContent = '';
+        hasContent = false;
+      }
+    },
+    finalize() {
+      bubbleEl.innerHTML = marked.parse(streamText || '');
+      scrollBottom();
+    },
+    showError(msg) {
+      bubbleEl.innerHTML = `<span class="text-red-400 text-xs">⚠ ${escHtml(msg)}</span>`;
+      scrollBottom();
+    }
+  };
+}
+
+function addUserBubble(author, question) {
+  const d = document.createElement('div');
+  d.className = 'flex justify-end items-start gap-2';
+  d.innerHTML = `
+    <div class="text-right">
+      <div class="text-xs text-gray-400 mb-1 mr-1">${escHtml(author)}</div>
+      <div class="bg-indigo-600 text-white rounded-2xl rounded-tr-sm px-4 py-2.5 text-sm max-w-xl leading-relaxed inline-block text-left">
+        ${escHtml(question)}
+      </div>
+    </div>`;
+  msgsEl.appendChild(d);
+  scrollBottom();
+}
+
+// ── 停止按钮状态 ──────────────────────────────────────────────
+function setStopMode(on) {
+  if (on) {
+    btnEl.textContent = '停止';
+    btnEl.onclick = () => { if (abortCtrl) abortCtrl.abort(); };
+    btnEl.classList.replace('bg-indigo-600', 'bg-red-500');
+    btnEl.classList.replace('hover:bg-indigo-700', 'hover:bg-red-600');
+  } else {
+    btnEl.textContent = '发送';
+    btnEl.onclick = send;
+    btnEl.classList.replace('bg-red-500', 'bg-indigo-600');
+    btnEl.classList.replace('hover:bg-red-600', 'hover:bg-indigo-700');
+  }
+}
+
+// ── 发送 ──────────────────────────────────────────────────────
+async function send() {
+  const text = inputEl.value.trim();
+  if (!text || abortCtrl) return;
+
+  document.getElementById('quickQ')?.remove();
+  inputEl.value = '';
+  setStopMode(true);
+  abortCtrl = new AbortController();
+
+  addUserBubble(myName, text);
+  const bubble = createStreamBubble();
+
+  try {
+    const resp = await fetch(`/api/conversations/${convId}/chat`, {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({author: myName, question: text}),
+      signal: abortCtrl.signal
+    });
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+
+    const reader  = resp.body.getReader();
+    const decoder = new TextDecoder();
+    let buf = '';
+
+    while (true) {
+      const {done, value} = await reader.read();
+      if (done) break;
+      buf += decoder.decode(value, {stream: true});
+      const lines = buf.split('\n');
+      buf = lines.pop();
+      for (const line of lines) {
+        if (!line.startsWith('data: ')) continue;
+        let ev;
+        try { ev = JSON.parse(line.slice(6)); } catch { continue; }
+
+        if (ev.type === 'text_chunk') {
+          bubble.appendText(ev.content);
+        } else if (ev.type === 'tool_call') {
+          bubble.freezeThinking();
+          const isMem = ev.name === 'save_memory' || ev.name === 'delete_memory';
+          const icon  = isMem ? '💾 ' : '→ ';
+          bubble.addChip(`${icon}${ev.name}(${JSON.stringify(ev.args)})`, true);
+          if (isMem) loadMemories();
+        } else if (ev.type === 'done') {
+          bubble.finalize();
+          turnCount++;
+          loadConvList().then(() => {
+            const q = ev.turn?.question;
+            if (turnCount === 1 && q) setConvTitle(q.slice(0, 25) + (q.length > 25 ? '…' : ''));
+          });
+        }
+      }
+    }
+  } catch (e) {
+    if (e?.name === 'AbortError') {
+      bubble.finalize();  // 中断时保留已输出内容
+    } else {
+      bubble.showError(e?.message || '请求失败，请重试');
+    }
+  } finally {
+    abortCtrl = null;
+    setStopMode(false);
+    inputEl.focus();
+  }
+}
+
+// ── 轮询 ──────────────────────────────────────────────────────
+function startPolling() {
+  polling = setInterval(async () => {
+    try {
+      const resp = await fetch(`/api/conversations/${convId}/updates?since=${turnCount}`);
+      if (!resp.ok) return;
+      const {total, new_turns} = await resp.json();
+      if (new_turns.length > 0) {
+        for (const turn of new_turns) {
+          if (turn.author !== myName || total - new_turns.length > turnCount)
+            appendTurn(turn);
+        }
+        turnCount = total;
+        scrollBottom();
+      }
+    } catch {}
+  }, 4000);
+}
+
+// ── 分享 ──────────────────────────────────────────────────────
+async function shareConv() {
+  const url = location.href;
+  try {
+    await navigator.clipboard.writeText(url);
+    const btn = document.querySelector('[onclick="shareConv()"]');
+    const orig = btn.innerHTML;
+    btn.innerHTML = '已复制！';
+    btn.classList.add('text-green-600');
+    setTimeout(() => { btn.innerHTML = orig; btn.classList.remove('text-green-600'); }, 2000);
+  } catch {
+    prompt('复制此链接邀请他人：', url);
+  }
+}
+
+init();
+</script>
+</body>
+</html>
