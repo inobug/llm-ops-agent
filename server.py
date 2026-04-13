@@ -32,7 +32,7 @@ DEVICE_API_TOKEN   = os.getenv("DEVICE_API_TOKEN", "")
 DEVICE_API_HEADERS = {"Authorization": f"Bearer {DEVICE_API_TOKEN}"}
 
 DEMO_MODE = os.getenv("DEMO_MODE", "false").lower() == "true"
-DB_PATH   = "conversations.db"
+DB_PATH   = os.getenv("DB_PATH", "conversations.db")
 
 # ── LLM client (Langfuse drop-in if configured) ───────────────
 try:
