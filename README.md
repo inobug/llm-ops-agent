@@ -1,124 +1,124 @@
 # llm-ops-agent
 
-> An LLM-powered IoT device operations assistant. Ask questions in natural language — get answers backed by real device data.
+**中文** | [English](README_EN.md)
 
-Built with **ReAct Agent** (Function Calling), **Streaming SSE**, **cross-conversation persistent memory**, and a clean multi-user web UI.
-
----
-
-## Features
-
-- **Natural language queries** — "How many devices are online?" / "Which devices have been offline for weeks?"
-- **ReAct Agent loop** — LLM autonomously decides which tools to call, chains multi-step queries, returns concise conclusions
-- **Streaming output** — first token in < 1s, tool call chain visible in real time
-- **Persistent memory** — agent proactively saves discovered facts (device locations, known anomalies) across conversations via `save_memory`; auto-injected into every new session
-- **Multi-user shared conversations** — shareable links, polling-based sync for collaborative ops
-- **Daily inspection reports** — APScheduler triggers a full platform health report at 09:00 every day (or manually)
-- **Full observability** — Langfuse integration for LLM call tracing, token usage, and tool call auditing
-- **Demo mode** — runs fully offline with realistic mock data, no real API needed
+> 基于大语言模型的 IoT 设备运营助手。用自然语言提问，Agent 自主调用工具、多步查询，返回简洁结论。
 
 ---
 
-## Architecture
+## 功能特性
+
+- **自然语言查询** — 「现在有多少设备在线？」「哪些设备长期离线，分别属于哪个机构？」
+- **ReAct Agent 主循环** — LLM 自主判断调用哪个工具、按需串联多步查询，最终汇总为自然语言结论
+- **流式输出** — 首字响应 < 1s，工具调用链实时可见
+- **跨对话持久记忆** — Agent 主动将发现的关键事实（设备归属、异常原因）写入持久存储，下次对话自动注入，无需重复查询
+- **多用户共享对话** — 可分享对话链接，支持多人协同查看同一上下文
+- **定时巡检日报** — APScheduler 每天 09:00 自动生成全平台健康报告，也可手动触发
+- **全链路可观测** — 接入 Langfuse，追踪每次 LLM 调用的 Token 用量、延迟、工具调用记录
+- **Demo 模式** — `DEMO_MODE=true` 即可本地运行，无需真实 API，返回模拟数据
+
+---
+
+## 架构
 
 ```
-Browser
-  │  SSE stream (text_chunk / tool_call / done events)
+浏览器
+  │  SSE 流（text_chunk / tool_call / done 事件）
   ▼
-FastAPI server
+FastAPI 服务端
   │
-  ├─ ReAct Agent loop
-  │     LLM ──── decides tool ────► call_api()
-  │     LLM ◄─── tool result ──────     │
-  │     LLM ──── final answer           │
+  ├─ ReAct Agent 循环
+  │     LLM ──── 决定调用工具 ────► call_api()
+  │     LLM ◄─── 工具返回结果 ──────    │
+  │     LLM ──── 最终回答               │
   │                                     ▼
-  ├─ Tool layer                   Real API  /  Demo data
-  │     get_device_summary
-  │     list_devices
-  │     get_device_status
-  │     get_device_report
-  │     save_memory / delete_memory
+  ├─ 工具层                      真实 API / Demo 数据
+  │     get_device_summary        设备聚合统计
+  │     list_devices              设备列表（分页+过滤）
+  │     get_device_status         单设备状态
+  │     get_device_report         设备数据报告
+  │     save_memory               写入持久记忆
+  │     delete_memory             删除持久记忆
   │
   ├─ SQLite
-  │     conversations  (api_history + display turns)
-  │     memories       (persistent cross-conversation facts)
+  │     conversations  对话历史（api_history + 展示用 turns）
+  │     memories       跨对话持久记忆
   │
-  └─ APScheduler  →  daily inspection report at 09:00
+  └─ APScheduler  →  每天 09:00 自动生成巡检日报
 ```
 
 ---
 
-## Quick Start (Demo Mode)
-
-No real API needed.
+## 快速开始（Demo 模式，无需真实 API）
 
 ```bash
-git clone https://github.com/your-username/llm-ops-agent
+git clone https://github.com/inobug/llm-ops-agent
 cd llm-ops-agent
 
 pip install -r requirements.txt
 
 cp .env.example .env
-# Edit .env: set LLM_API_KEY and LLM_BASE_URL, leave DEMO_MODE=true
+# 编辑 .env，填入 LLM_API_KEY 和 LLM_BASE_URL
+# 保持 DEMO_MODE=true
 
 uvicorn server:app --reload
-# Open http://localhost:8000
+# 访问 http://localhost:8000
 ```
 
-Try asking:
+试着问：
 - 现在有多少设备在线？
-- 有哪些设备长期离线，分别属于哪个机构？
+- 有哪些设备长期离线？
 - 查一下 DEV-0001 最新的报告
 
 ---
 
-## Connect Your Own Platform
+## 对接真实平台
 
-1. Set `DEMO_MODE=false` in `.env`
-2. Set `DEVICE_API_BASE` and `DEVICE_API_TOKEN`
-3. Adapt the endpoint paths in `_real_api()` inside `server.py` to match your platform's API
+1. 将 `.env` 中 `DEMO_MODE` 改为 `false`
+2. 填写 `DEVICE_API_BASE` 和 `DEVICE_API_TOKEN`
+3. 根据你的平台 API，修改 `server.py` 中 `_real_api()` 函数内的接口路径
 
-The tool schema (function names + parameters) is platform-agnostic — only the HTTP calls inside `_real_api()` need to change.
-
----
-
-## Configuration
-
-| Variable | Description | Default |
-|----------|-------------|---------|
-| `LLM_BASE_URL` | OpenAI-compatible API base URL | — |
-| `LLM_API_KEY` | API key | — |
-| `LLM_MODEL` | Model name | `gpt-4o` |
-| `DEVICE_API_BASE` | Your IoT platform base URL | — |
-| `DEVICE_API_TOKEN` | Bearer token | — |
-| `DEMO_MODE` | Use mock data instead of real API | `false` |
-| `LANGFUSE_PUBLIC_KEY` | Langfuse observability (optional) | — |
-| `LANGFUSE_SECRET_KEY` | Langfuse secret (optional) | — |
+工具的 schema（函数名和参数定义）与平台无关，只需调整 `_real_api()` 内的 HTTP 请求即可。
 
 ---
 
-## Tech Stack
+## 环境变量
 
-| Layer | Tech |
-|-------|------|
-| Backend | Python · FastAPI · APScheduler |
+| 变量 | 说明 | 默认值 |
+|------|------|--------|
+| `LLM_BASE_URL` | OpenAI 兼容接口地址 | — |
+| `LLM_API_KEY` | API Key | — |
+| `LLM_MODEL` | 模型名称 | `gpt-4o` |
+| `DEVICE_API_BASE` | 设备平台 API 地址 | — |
+| `DEVICE_API_TOKEN` | 平台鉴权 Token | — |
+| `DEMO_MODE` | 使用模拟数据 | `false` |
+| `LANGFUSE_PUBLIC_KEY` | Langfuse 可观测性（可选） | — |
+| `LANGFUSE_SECRET_KEY` | Langfuse 密钥（可选） | — |
+
+---
+
+## 技术栈
+
+| 层次 | 技术 |
+|------|------|
+| 后端 | Python · FastAPI · APScheduler |
 | LLM | OpenAI API · Function Calling · Streaming SSE |
-| Persistence | SQLite (conversations + memories) |
-| Observability | Langfuse |
-| Frontend | Vanilla JS · Tailwind CSS · Marked.js |
+| 持久化 | SQLite（对话历史 + 跨对话记忆） |
+| 可观测性 | Langfuse |
+| 前端 | 原生 JS · Tailwind CSS · Marked.js |
 
 ---
 
-## Key Design Decisions
+## 设计说明
 
-**Why ReAct over a fixed pipeline?**
-The agent decides at runtime which tools to call and in what order. A question like "which offline devices belong to Hospital A?" requires `get_device_summary` → `list_devices` — the agent chains these without hardcoded routing.
+**为什么用 ReAct 而不是固定流程？**
+Agent 在运行时自主决定调用哪些工具、以什么顺序调用。「哪些离线设备属于 A 机构？」这类问题需要先查汇总、再过滤列表——Agent 会自动串联，无需硬编码路由逻辑。
 
-**Why persistent memory?**
-Ops teams ask the same questions repeatedly. Once the agent discovers "Device DEV-0042 belongs to Ward 3", it saves that fact and never needs to look it up again. Memory is visible and editable in the sidebar.
+**为什么需要持久记忆？**
+运营团队会反复问同类问题。Agent 一旦发现「DEV-0042 属于三号病区」，就主动保存，下次直接使用，不再重复查询。记忆内容在侧边栏可见、可删除。
 
-**Why SSE over WebSocket?**
-SSE is unidirectional (server → client), which matches LLM streaming perfectly. Simpler to implement, works through HTTP/2, no connection management overhead.
+**为什么用 SSE 而不是 WebSocket？**
+SSE 单向推送，与 LLM 流式输出天然匹配；实现简单，无需连接状态管理，HTTP/2 原生支持。
 
 ---
 
